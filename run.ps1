@@ -162,6 +162,14 @@ function Find-OpenSsl {
     $command = Get-Command openssl.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($command) { return $command.Path }
 
+    foreach ($base in $env:ProgramW6432, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:SystemDrive) {
+        if (-not $base) { continue }
+        foreach ($folder in "OpenSSL-Win64", "OpenSSL-Win32", "OpenSSL") {
+            $candidate = Join-Path $base "$folder\bin\openssl.exe"
+            if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+        }
+    }
+
     # Git for Windows typically adds only Git\cmd to PATH.
     foreach ($git in Get-Command git.exe -CommandType Application -All -ErrorAction SilentlyContinue) {
         $root = Split-Path -Parent (Split-Path -Parent $git.Path)
@@ -170,7 +178,7 @@ function Find-OpenSsl {
             if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
         }
     }
-    throw "Cannot find openssl.exe on PATH or in Git for Windows. Add the directory containing openssl.exe to PATH and reopen PowerShell."
+    throw "Cannot find openssl.exe on PATH, in common install locations or in Git for Windows. Add the directory containing openssl.exe to PATH and reopen PowerShell."
 }
 
 $certDir = "storage\certificates\local"
