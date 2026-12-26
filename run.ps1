@@ -158,20 +158,36 @@ foreach ($d in "storage\SONGS\TJA", "storage\SONGS\OSU", "storage\SONGS\CONVERTE
     New-Item -ItemType Directory -Force -Path $d | Out-Null
 }
 
+function Find-OpenSsl {
+    $command = Get-Command openssl.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($command) { return $command.Path }
+
+    # Git for Windows typically adds only Git\cmd to PATH.
+    foreach ($git in Get-Command git.exe -CommandType Application -All -ErrorAction SilentlyContinue) {
+        $root = Split-Path -Parent (Split-Path -Parent $git.Path)
+        foreach ($relative in "usr\bin\openssl.exe", "mingw64\bin\openssl.exe", "mingw32\bin\openssl.exe") {
+            $candidate = Join-Path $root $relative
+            if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+        }
+    }
+    throw "Cannot find openssl.exe on PATH or in Git for Windows. Add the directory containing openssl.exe to PATH and reopen PowerShell."
+}
+
 $certDir = "storage\certificates\local"
 $crt = Join-Path $certDir "server.crt"
 $key = Join-Path $certDir "server.key"
 if (-not ((Test-Path $crt) -and (Test-Path $key))) {
-    if (-not (Get-Command openssl -ErrorAction SilentlyContinue)) {
-        throw "openssl is required to create the TLS certificate (install Git for Windows or OpenSSL)"
-    }
-    Write-Host "[run] generating self-signed TLS certificate..."
+    $openSsl = Find-OpenSsl
+    Write-Host "[run] generating self-signed TLS certificate with $openSsl..."
     New-Item -ItemType Directory -Force -Path $certDir | Out-Null
     $cn = if ($env:CONNECTOR_TLS_CN) { $env:CONNECTOR_TLS_CN } else { "connector.local" }
-    openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 3650 `
+    & $openSsl req -x509 -newkey rsa:2048 -sha256 -nodes -days 3650 `
         -subj "/CN=$cn" `
         -addext "subjectAltName=DNS:$cn,DNS:localhost,IP:127.0.0.1" `
         -keyout $key -out $crt
+    if ($LASTEXITCODE -ne 0) {
+        throw "TLS certificate generation failed ($openSsl exited with code $LASTEXITCODE)."
+    }
 }
 
 Check-ConnectorFirewall -Port $port
